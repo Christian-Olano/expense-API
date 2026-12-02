@@ -7,6 +7,14 @@ class Expense(SQLModel, table=True):
     title: str
     amount: float
 
+class ExpenseCreate(SQLModel):
+    title: str
+    amount: float
+
+class ExpenseUpdate(SQLModel):
+    title: str | None = None
+    amount: float | None = None
+
 sqlite_url = "sqlite:///expenses.db"
 engine = create_engine(sqlite_url)
 
@@ -19,13 +27,14 @@ app = FastAPI(on_startup=[create_db_and_tables])
 def home():
     return{"message": "Expense API with SQlite"}
 
-@app.post("/expenses")
-def add_expense(expense: Expense):
+@app.post("/expenses", status_code=201)
+def add_expense(expense_data: ExpenseCreate):
    with Session(engine) as session:
-       session.add(expense)
+       new_expense = Expense.model_validate(expense_data)
+       session.add(new_expense)
        session.commit()
-       session.refresh(expense)
-       return expense
+       session.refresh(new_expense)
+       return new_expense
 
 @app.get("/expenses")
 def get_expenses():
@@ -42,12 +51,29 @@ def get_summary():
    
 
 @app.get("/expenses/{expense_id}")
-def get_single_expense(expense_id: int):
+def get_single_expense(min_amount: float | None = None):
+    with Session(engine) as session:
+        query = select(Expense)
+        if min_amount is not None:
+            query = query.where(Expense.amount >= min_amount)
+        expenses = session.exec(query).all()
+        return expenses
+
+@app.put("/expenses/{expense_id}")
+def update_expense(expense_id: int, update_data: ExpenseUpdate):
     with Session(engine) as session:
         expense = session.get(Expense, expense_id)
         if not expense:
             raise HTTPException(status_code=404, detail="Expense not found")
-    return expense
+        if update_data.title is not None:
+            expense.title = update_data.title
+        if update_data.amount is not None:
+            expense.amount = update_data.amount
+        session.add(expense)
+        session.commit()
+        session.refresh(expense)
+        return expense
+
 
 @app.delete("/expenses/{expense_id}")
 def delete_expense(expense_id: int):
