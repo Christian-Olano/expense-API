@@ -22,6 +22,13 @@ class ExpenseUpdate(SQLModel):
     category: str |None = None
     expense_date: date | None = None
 
+class ExpensePublic(SQLModel):
+    id: int
+    title: str
+    amount: float
+    category: str
+    expense_date: date
+
 sqlite_url = "sqlite:///expenses.db"
 engine = create_engine(sqlite_url)
 
@@ -34,17 +41,17 @@ app = FastAPI(on_startup=[create_db_and_tables])
 def home():
     return{"message": "Expense API with SQlite"}
 
-@app.post("/expenses", status_code=201)
+@app.post("/expenses", status_code=201, response_model=ExpensePublic)
 def add_expense(expense_data: ExpenseCreate):
    with Session(engine) as session:
        data = expense_data.model_dump(exclude_none=True)
-       new_expense = Expense(**data)
+       new_expense = Expense.model_validate(data)
        session.add(new_expense)
        session.commit()
        session.refresh(new_expense)
        return new_expense
 
-@app.get("/expenses")
+@app.get("/expenses", response_model=list[ExpensePublic])
 def get_expenses(min_amount: float | None = None, category: str | None = None):
     with Session(engine) as session:
         query = select(Expense)
@@ -63,16 +70,15 @@ def get_summary():
         return {"count": len(expenses), "total_spent": total}
    
 
-@app.get("/expenses/{expense_id}")
-def get_single_expense(min_amount: float | None = None):
+@app.get("/expenses/{expense_id}", response_model=ExpensePublic)
+def get_single_expense(expense_id: int):
     with Session(engine) as session:
-        query = select(Expense)
-        if min_amount is not None:
-            query = query.where(Expense.amount >= min_amount)
-        expenses = session.exec(query).all()
-        return expenses
+        expense = session.get(Expense, expense_id)
+        if not expense:
+            raise HTTPException(status_code=404, detail="Expense not found")
+        return expense
 
-@app.put("/expenses/{expense_id}")
+@app.put("/expenses/{expense_id}", response_model=ExpensePublic)
 def update_expense(expense_id: int, update_data: ExpenseUpdate):
     with Session(engine) as session:
         expense = session.get(Expense, expense_id)
@@ -85,7 +91,7 @@ def update_expense(expense_id: int, update_data: ExpenseUpdate):
         if update_data.category is not None:
             expense.category = update_data.category
         if update_data.expense_date is not None:
-            expense.expense.date = update_data.expense_date
+            expense.expense_date = update_data.expense_date
         session.add(expense)
         session.commit()
         session.refresh(expense)
